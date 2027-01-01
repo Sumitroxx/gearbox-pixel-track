@@ -1,6 +1,6 @@
 {
   "name": "gearbox",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Picks the right effort for every job, keeps long chats cheap with warm-ups and a word when a fresh chat costs less, keeps waiting agents from losing their cache, and shows an honest receipt of what your chats cost.",
   "types": "./types/index.d.ts",
   "userConfig": {

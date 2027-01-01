@@ -1698,6 +1698,7 @@ async function warmAlone($: EngineInterface) {
 async function compactCold($: EngineInterface, note = '') {
   if (await read($, isCompacting)) return
   await update($, compactAsk, () => false)
+  compactLive = true
   await update($, isCompacting, () => true)
   await setHandoffCard($, 'compacting', false)
   let compacted = false
@@ -1715,6 +1716,7 @@ async function compactCold($: EngineInterface, note = '') {
     void proof($, `compact failed: ${why}`)
     $.ui.toast(`gearbox: compact failed: ${why.slice(0, 140)}`)
   } finally {
+    compactLive = false
     await update($, isCompacting, () => false)
     // Complete, or gone when it failed (the toast says why).
     if (compacted) {
@@ -1787,6 +1789,27 @@ let handoffQueued = false
 let handoffFull = false
 // What follows this handoff once it is written (HandoffAfter).
 let handoffThen: HandoffAfter = 'continue'
+// Counts the handoffs begun here, so a cancelled one's late answer is dropped. 0: none begun since this load.
+let handoffRun = 0
+// A compact begun since this load.
+let compactLive = false
+
+/** Ends a handoff that is still being written, and its card with it: the chat stays as it is. */
+async function dropHandoff($: EngineInterface) {
+  handoffRun++
+  handoffQueued = false
+  handoffText = undefined
+  await update($, handoffStage, () => null)
+  await update($, handoffCard, card => (card?.kind === 'writing' ? null : card))
+  $.ui.invalidate('ui.render')
+}
+
+/** A restart keeps the chat's state but not the work behind it: a handoff or compact left "running" then never ends,
+ * and its card hides the bar for good. */
+async function dropLeftovers($: EngineInterface) {
+  if (handoffRun === 0 && (await read($, handoffStage)) === 'writing') await dropHandoff($)
+  if (!compactLive && (await read($, isCompacting))) await update($, isCompacting, () => false)
+}
 
 async function startHandoff($: EngineInterface, full = false, after: HandoffAfter = config.handoffAfter) {
   if ((await read($, handoffStage)) !== null) return
@@ -1794,6 +1817,8 @@ async function startHandoff($: EngineInterface, full = false, after: HandoffAfte
   handoffFull = full
   handoffThen = after
   handoffQueued = true
+  handoffText = undefined
+  handoffRun++
   await setHandoffCard($, 'writing', handoffFull)
 }
 
@@ -1876,6 +1901,7 @@ export function forkOutcome(result: unknown, ms: number): string {
 async function writeHandoff($: EngineInterface) {
   if (!handoffQueued) return
   handoffQueued = false
+  const run = handoffRun
   try {
     if (handoffFull) {
       // The person's skill, or the built-in full prompt as a turn: either way its reply is the handoff.
@@ -1890,6 +1916,7 @@ async function writeHandoff($: EngineInterface) {
       const messages = await $.session.messages().catch(() => [])
       const got = messages.length ? await haikuHandoff($, messages).catch(() => null) : null
       await $.store.set('lastFork', { at: Date.now(), outcome: got ? 'cold cache: written by Haiku' : 'cold cache: Haiku failed, forked' }).catch(() => undefined)
+      if (run !== handoffRun) return
       if (got) {
         handoffText = got
         return
@@ -1903,6 +1930,7 @@ async function writeHandoff($: EngineInterface) {
     const outcome = forkOutcome(forked, Date.now() - startedAt)
     // Kept in the store: before a chat's first message the mod's session may start afresh, and its variables with it.
     await $.store.set('lastFork', { at: Date.now(), outcome }).catch(() => undefined)
+    if (run !== handoffRun) return
     const answered = forked as ModelForkResult
     if (answered?.isAnswered && answered.text.trim()) {
       handoffText = answered.text
@@ -1912,7 +1940,8 @@ async function writeHandoff($: EngineInterface) {
     if (!outcome.startsWith('nothing-to-fork')) $.ui.toast(`gearbox: the fork wrote no handoff (${outcome}); writing it as a turn`)
     await $.prompt.submit({ text: HANDOFF_PROMPT })
   } catch (error) {
-    await update($, handoffStage, () => null)
+    if (run !== handoffRun) return
+    await dropHandoff($)
     $.ui.toast(`gearbox: handoff failed: ${(error instanceof Error ? error.message : String(error)).slice(0, 140)}`)
   }
 }
@@ -3243,7 +3272,10 @@ const CARD_CLOSE_HOVER = '#00000040'
  * is sent, the ✕ is pressed or its time has passed (COMPACT_CARD_MS, HANDOFF_CARD_MS). */
 async function compactCard($: EngineInterface, working = false) {
   const card = await read($, handoffCard)
-  if (!card || cardRunning(card.kind)) return card
+  if (!card) return card
+  // Only while the work behind it runs: a card left over from a stopped handoff or compact must not hide the bar.
+  if (card.kind === 'writing') return (await read($, handoffStage)) !== null ? card : null
+  if (card.kind === 'compacting') return (await read($, isCompacting)) ? card : null
   const keep = card.kind === 'compacted' ? COMPACT_CARD_MS : HANDOFF_CARD_MS
   if (working || (card.kind === 'compacted' && card.seen) || (await $.clock.now()) - card.at >= keep) return null
   return card
@@ -4149,6 +4181,7 @@ export const register: Register = (on, options) => {
       applyTheme()
     }
     keyFromFile = kff === true
+    await dropLeftovers($)
     await Promise.all([
       typeof storedAuto === 'boolean' ? update($, isAuto, () => storedAuto) : null,
       typeof storedAutoModel === 'boolean' ? update($, isAutoModel, () => storedAutoModel) : null,
@@ -4220,7 +4253,7 @@ export const register: Register = (on, options) => {
     if (!e.agentId && (await read($, handoffStage)) === 'writing') {
       if (e.reason === 'answer' && e.answer.trim()) handoffText = e.answer
       else {
-        await update($, handoffStage, () => null)
+        await dropHandoff($)
         $.ui.toast('gearbox: the handoff was not written, nothing was cleared')
       }
     }
@@ -5747,7 +5780,13 @@ Saved to ${out}.md and .json` }
     if (upd && !(upd.stage === 'done' && (await $.clock.now()) - upd.at >= UPDATED_CARD_MS)) return updateCardTree($, e, upd)
     const compactNow = e.surface === 'terminal' ? null : await compactCard($, !!e.props.isWorking)
     if (compactNow) {
-      const onDismiss = !cardRunning(compactNow.kind) ? () => update($, handoffCard, card => (card && !cardRunning(card.kind) ? null : card)) : undefined
+      const onDismiss = compactNow.kind === 'writing'
+        ? async () => {
+            if ((await read($, handoffStage)) !== 'writing') return
+            await dropHandoff($)
+            $.ui.toast('gearbox: handoff cancelled, the chat stays as it is')
+          }
+        : !cardRunning(compactNow.kind) ? () => update($, handoffCard, card => (card && !cardRunning(card.kind) ? null : card)) : undefined
       const row = await pixelFrame($, e, `card-${compactNow.kind}`)
       if (row) return cardRow($.ui.resolve(e) as never, row, compactNow.kind, compactNow.full, onDismiss)
       return handoffCardTree($, e, compactNow, undefined, onDismiss)
