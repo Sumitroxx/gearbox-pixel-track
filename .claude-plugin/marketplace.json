@@ -1,0 +1,8 @@
+{
+  "name": "sumitroxx",
+  "owner": { "name": "Sumit Kumar", "url": "https://github.com/Sumitroxx" },
+  "plugins": [
+    { "name": "gearbox", "source": "./gearbox", "description": "Picks the right effort for every job, keeps long chats cheap, and shows an honest receipt." },
+    { "name": "pixel-track", "source": "./pixel-track", "description": "Progress bars that draw themselves, a board of all your chats, and a word when Claude is stuck." }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "name": "pixel-track",
+  "version": "2.0.0",
+  "description": "Progress bars that draw themselves above the Claude Code prompt: they follow Claude's own task list, show every agent, say when Claude is stuck, and tell you whether finished work was checked. One board shows all your open chats.",
+  "author": {
+    "name": "Sumit Kumar",
+    "url": "https://github.com/Sumitroxx"
+  },
+  "license": "MIT",
+  "userConfig": {
+    "design": {
+      "type": "string",
+      "title": "Design",
+      "description": "full: the original bar with its pixel fill. pixel: the same, calmer. poster: flat colour blocks. island: a black capsule with a ring. minimal: a thin line of steps",
+      "default": "pixel"
+    },
+    "doneBarSeconds": {
+      "type": "number",
+      "title": "Finished bar stays (seconds)",
+      "description": "Seconds a finished bar stays above the prompt while /pixel-track-autoclose is on",
+      "default": 600,
+      "min": 1
+    },
+    "twinkle": {
+      "type": "boolean",
+      "title": "Twinkle the pixel fill",
+      "description": "Animate the dots of the progress fill and of the agent rows. Off, they are drawn still; clocks, glides and status dots still move",
+      "default": true
+    },
+    "followLists": {
+      "type": "boolean",
+      "title": "Bars by themselves",
+      "description": "The bar follows the task list Claude keeps anyway, so it costs no tokens and is never forgotten. Off: Claude draws every bar itself with the plan_progress tool",
+      "default": true
+    },
+    "stuckAlarm": {
+      "type": "boolean",
+      "title": "Stuck alarm",
+      "description": "Says so when the same command or edit fails 3 times the same way, or a step takes far longer than usual, with a ready message for Claude",
+      "default": true
+    },
+    "chatsBoard": {
+      "type": "boolean",
+      "title": "All chats",
+      "description": "Shares this chat's bar with the All chats panel (/all-chats), which shows every open chat and which ones wait for you",
+      "default": true
+    },
+    "callMe": {
+      "type": "boolean",
+      "title": "Call me",
+      "description": "A notification when a task of over 2 minutes finishes or needs your answer while you look elsewhere",
+      "default": true
+    },
+    "receipt": {
+      "type": "boolean",
+      "title": "Task receipt",
+      "description": "A finished bar names its slowest step",
+      "default": true
+    },
+    "proof": {
+      "type": "boolean",
+      "title": "Checked or not",
+      "description": "A finished bar says whether a test, build or look at the result ran after the last changed file",
+      "default": true
+    }
+  },
+  "types": "./types/index.d.ts",
+  "repository": "https://github.com/Sumitroxx/gearbox-pixel-track"
+}
